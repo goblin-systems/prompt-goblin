@@ -1,6 +1,6 @@
 import type { CorrectionRuntime } from "../types";
 import { buildCorrectionUserPrompt } from "../prompt";
-import type { ProviderAuth } from "../../settings";
+import type { PostProcessingProfile, ProviderAuth } from "../../settings";
 
 type ModelListResponse = {
   models?: Array<{
@@ -83,7 +83,8 @@ async function fetchGeminiCorrectionModels(apiKey: string): Promise<string[]> {
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    `https://generativelanguage.googleapis.com/v1beta/models`,
+    { headers: { "x-goog-api-key": apiKey } }
   );
   const body = await response.text();
 
@@ -158,7 +159,9 @@ async function correctGeminiText(
   model: string,
   transcript: string,
   sourceLanguage = "auto",
-  targetLanguage = ""
+  targetLanguage = "",
+  memoryContext = "",
+  profile: PostProcessingProfile = "plain"
 ): Promise<string> {
   const normalized = normalizeModelName(model);
   if (!normalized) {
@@ -170,17 +173,18 @@ async function correctGeminiText(
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/${toModelResource(normalized)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `https://generativelanguage.googleapis.com/v1beta/${toModelResource(normalized)}:generateContent`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
         contents: [
           {
             role: "user",
-            parts: [{ text: buildCorrectionUserPrompt(transcript, sourceLanguage, targetLanguage) }],
+            parts: [{ text: buildCorrectionUserPrompt(transcript, sourceLanguage, targetLanguage, memoryContext, profile) }],
           },
         ],
       }),
@@ -218,7 +222,9 @@ export const geminiCorrectionProvider: CorrectionRuntime = {
     model: string,
     transcript: string,
     sourceLanguage?: string,
-    targetLanguage?: string
+    targetLanguage?: string,
+    memoryContext?: string,
+    profile?: PostProcessingProfile
   ) {
     const apiKey = requireGeminiApiKey(auth);
     return correctGeminiText(
@@ -226,7 +232,9 @@ export const geminiCorrectionProvider: CorrectionRuntime = {
       model,
       transcript,
       sourceLanguage ?? "auto",
-      targetLanguage ?? ""
+      targetLanguage ?? "",
+      memoryContext ?? "",
+      profile ?? "plain"
     );
   },
 };

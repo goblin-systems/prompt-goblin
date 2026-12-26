@@ -86,7 +86,8 @@ export async function fetchLiveModels(apiKey: string): Promise<string[]> {
 
   const startedAt = Date.now();
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    `https://generativelanguage.googleapis.com/v1beta/models`,
+    { headers: { "x-goog-api-key": apiKey } }
   );
   const body = await response.text();
 
@@ -140,7 +141,8 @@ export async function validateLiveModel(apiKey: string, model: string): Promise<
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/${toModelResource(normalized)}?key=${encodeURIComponent(apiKey)}`
+    `https://generativelanguage.googleapis.com/v1beta/${toModelResource(normalized)}`,
+    { headers: { "x-goog-api-key": apiKey } }
   );
   const body = await response.text();
 
@@ -944,11 +946,12 @@ export async function transcribeWavBase64(
       : `The spoken language is ${language}.`;
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/${toModelResource(selectedModel)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `https://generativelanguage.googleapis.com/v1beta/${toModelResource(selectedModel)}:generateContent`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
       },
       body: JSON.stringify({
         contents: [

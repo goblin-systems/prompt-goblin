@@ -32,6 +32,10 @@ function createForm(overrides: Partial<SettingsFormSnapshot> = {}): SettingsForm
     holdBeforeType: false,
     holdBeforeTypeTimeoutSeconds: "0",
     privacyMode: false,
+    postProcessingProfile: "plain",
+    historyEnabled: false,
+    historyRetentionDays: "30",
+    historyMaxSessions: "100",
     ...overrides,
   };
 }

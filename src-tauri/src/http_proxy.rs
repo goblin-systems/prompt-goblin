@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +17,67 @@ pub struct HttpProxyResponse {
     pub body: String,
 }
 
+/// Hosts this proxy is allowed to reach. The command is callable from the
+/// webview, so without this list any injected script could turn it into an
+/// open exfiltration/SSRF channel (arbitrary URL, headers, and body echoed
+/// back). Everything not listed must be a loopback/private-network address.
+const ALLOWED_HOSTS: [&str; 4] = [
+    "api.openai.com",
+    "auth.openai.com",
+    "chatgpt.com",
+    "generativelanguage.googleapis.com",
+];
+
+fn is_private_or_loopback(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    match bare.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback(),
+        Err(_) => false,
+    }
+}
+
+fn host_from_url(url: &str) -> Option<&str> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    // Strip any userinfo so `https://api.openai.com@evil.example` can't spoof the host.
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    // Keep bracketed IPv6 intact; otherwise strip the port.
+    if authority.starts_with('[') {
+        Some(
+            authority
+                .split_once(']')
+                .map_or(authority, |(h, _)| &authority[..h.len() + 1]),
+        )
+    } else {
+        Some(authority.split(':').next().unwrap_or(authority))
+    }
+}
+
+fn ensure_url_allowed(url: &str) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Only http(s) URLs are allowed".to_string());
+    }
+    let host = host_from_url(url).ok_or_else(|| "Could not parse request host".to_string())?;
+    let allowed = ALLOWED_HOSTS
+        .iter()
+        .any(|candidate| host.eq_ignore_ascii_case(candidate))
+        || is_private_or_loopback(host);
+    if allowed {
+        Ok(())
+    } else {
+        Err(format!(
+            "Blocked request to disallowed host '{host}'. Allowed: configured cloud providers and local/private-network servers."
+        ))
+    }
+}
+
 #[tauri::command]
 pub fn http_fetch(request: HttpProxyRequest) -> Result<HttpProxyResponse, String> {
+    ensure_url_allowed(&request.url)?;
     let method = request.method.to_uppercase();
 
     // Build an agent that treats all status codes as success (no Error::StatusCode).
@@ -87,5 +147,39 @@ pub fn http_fetch(request: HttpProxyRequest) -> Result<HttpProxyResponse, String
             }
             Err(e) => Err(format!("HTTP request failed: {}", e)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ensure_url_allowed;
+
+    #[test]
+    fn allows_known_cloud_hosts() {
+        assert!(ensure_url_allowed("https://api.openai.com/v1/models").is_ok());
+        assert!(ensure_url_allowed("https://auth.openai.com/oauth/token").is_ok());
+        assert!(ensure_url_allowed("https://chatgpt.com/backend-api/wham/models").is_ok());
+        assert!(ensure_url_allowed(
+            "https://generativelanguage.googleapis.com/v1beta/models/x:generateContent"
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn allows_local_and_private_servers() {
+        assert!(ensure_url_allowed("http://localhost:11434/api/tags").is_ok());
+        assert!(ensure_url_allowed("http://127.0.0.1:1234/v1/models").is_ok());
+        assert!(ensure_url_allowed("http://192.168.1.20:8080/x").is_ok());
+        assert!(ensure_url_allowed("http://[::1]:11434/api").is_ok());
+    }
+
+    #[test]
+    fn blocks_arbitrary_hosts_and_schemes() {
+        assert!(ensure_url_allowed("https://evil.example.com/collect").is_err());
+        assert!(ensure_url_allowed("https://api.openai.com.evil.example/x").is_err());
+        assert!(ensure_url_allowed("file:///etc/passwd").is_err());
+        assert!(ensure_url_allowed("http://8.8.8.8/").is_err());
+        // Userinfo trickery must not fool host parsing.
+        assert!(ensure_url_allowed("https://api.openai.com@evil.example/x").is_err());
     }
 }

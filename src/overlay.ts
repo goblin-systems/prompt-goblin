@@ -9,6 +9,7 @@ import {
 } from "@goblin-systems/goblin-design-system";
 import { listen, emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { addMemoryEntry } from "./memory-store";
 
 let timerInterval: ReturnType<typeof setInterval> | null = null;
 let startTime = 0;
@@ -51,10 +52,15 @@ const overlayPill = document.getElementById("overlay-pill") as HTMLElement;
 const overlayReviewActions = document.getElementById("overlay-review-actions") as HTMLElement;
 const reviewConfirmBtn = document.getElementById("review-confirm-btn") as HTMLButtonElement;
 const reviewCancelBtn = document.getElementById("review-cancel-btn") as HTMLButtonElement;
+const overlayMemoryToast = document.getElementById("overlay-memory-toast") as HTMLElement;
+const overlayMemoryToastText = document.getElementById("overlay-memory-toast-text") as HTMLElement;
+const overlayMemorySaveBtn = document.getElementById("overlay-memory-save-btn") as HTMLButtonElement;
+const overlayMemoryDismissBtn = document.getElementById("overlay-memory-dismiss-btn") as HTMLButtonElement;
 let showDebugHud = false;
 
 let reviewCountdownTimer: ReturnType<typeof setInterval> | null = null;
 let reviewAutoConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+let memorySuggestDismissTimer: ReturnType<typeof setTimeout> | null = null;
 
 function clearReviewCountdown() {
   if (reviewCountdownTimer) {
@@ -80,6 +86,28 @@ function showReviewActions() {
 function hideTranscriptPreview() {
   overlayTranscript.textContent = "";
   overlayTranscript.classList.remove("visible");
+}
+
+function hideMemoryToast() {
+  if (memorySuggestDismissTimer) {
+    clearTimeout(memorySuggestDismissTimer);
+    memorySuggestDismissTimer = null;
+  }
+  overlayMemoryToast.hidden = true;
+  overlayMemoryToastText.textContent = "";
+}
+
+function showMemoryToast(suggestion: string) {
+  if (memorySuggestDismissTimer) {
+    clearTimeout(memorySuggestDismissTimer);
+    memorySuggestDismissTimer = null;
+  }
+  overlayMemoryToastText.textContent = `Save '${suggestion}'?`;
+  overlayMemoryToast.hidden = false;
+  memorySuggestDismissTimer = setTimeout(() => {
+    memorySuggestDismissTimer = null;
+    hideMemoryToast();
+  }, 8000);
 }
 
 applyIcons();
@@ -119,6 +147,21 @@ reviewCancelBtn.addEventListener("click", () => {
       // ignore
     }
   }, 300);
+});
+
+overlayMemorySaveBtn.addEventListener("click", () => {
+  const text = overlayMemoryToastText.textContent ?? "";
+  // Extract the suggestion from "Save '<term>'?"
+  const match = text.match(/^Save '(.+)'\?$/);
+  const term = match ? match[1] : text;
+  hideMemoryToast();
+  addMemoryEntry(term).catch(() => {
+    // ignore
+  });
+});
+
+overlayMemoryDismissBtn.addEventListener("click", () => {
+  hideMemoryToast();
 });
 
 function formatTime(seconds: number): string {
@@ -691,6 +734,17 @@ listen<{ text: string }>("transcript-update", (event) => {
 
   hideTranscriptPreview();
 });
+
+// Listen for memory suggestion prompts after corrections
+listen<{ original: string; corrected: string; suggestions: string[] }>(
+  "memory-suggestion",
+  (event) => {
+    if (!event.payload?.suggestions?.length) {
+      return;
+    }
+    showMemoryToast(event.payload.suggestions[0]);
+  }
+);
 
 window.addEventListener("beforeunload", () => {
   if (waveRaf) {

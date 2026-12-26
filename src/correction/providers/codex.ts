@@ -1,4 +1,4 @@
-import type { ProviderAuth } from "../../settings";
+import type { PostProcessingProfile, ProviderAuth } from "../../settings";
 import type { CorrectionRuntime } from "../types";
 import { buildCorrectionPromptParts, buildCorrectionUserPrompt } from "../prompt";
 import { proxyFetch } from "../../proxy-fetch";
@@ -192,7 +192,9 @@ async function correctCodexText(
   model: string,
   transcript: string,
   sourceLanguage = "auto",
-  targetLanguage = ""
+  targetLanguage = "",
+  memoryContext = "",
+  profile: PostProcessingProfile = "plain"
 ): Promise<string> {
   const normalized = model.trim();
   if (!normalized) {
@@ -211,8 +213,8 @@ async function correctCodexText(
   // so we put the full instructions there AND embed them in the user message
   // as a belt-and-suspenders approach to ensure translation directives reach
   // the model regardless of backend behavior.
-  const prompt = buildCorrectionPromptParts(transcript, sourceLanguage, targetLanguage);
-  const userPrompt = buildCorrectionUserPrompt(transcript, sourceLanguage, targetLanguage);
+  const prompt = buildCorrectionPromptParts(transcript, sourceLanguage, targetLanguage, memoryContext, profile);
+  const userPrompt = buildCorrectionUserPrompt(transcript, sourceLanguage, targetLanguage, memoryContext, profile);
 
   const proxyResponse = await proxyFetch(OPENAI_CODEX_RESPONSES_URL, {
     method: "POST",
@@ -260,14 +262,18 @@ export const codexCorrectionProvider: CorrectionRuntime = {
     model: string,
     transcript: string,
     sourceLanguage?: string,
-    targetLanguage?: string
+    targetLanguage?: string,
+    memoryContext?: string,
+    profile?: PostProcessingProfile
   ) {
     return correctCodexText(
       auth,
       model,
       transcript,
       sourceLanguage ?? "auto",
-      targetLanguage ?? ""
+      targetLanguage ?? "",
+      memoryContext ?? "",
+      profile ?? "plain"
     );
   },
 };

@@ -239,6 +239,29 @@ body {
   }
 }
 
+.dictionary-add-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-list {
+  margin-top: 12px;
+}
+
+#app-profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#history-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 @media (max-width: 640px) {
   .settings-shell {
     width: 100%;

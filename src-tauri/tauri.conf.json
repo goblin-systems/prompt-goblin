@@ -42,7 +42,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com https://api.openai.com wss://api.openai.com https://auth.openai.com ws://localhost:1421 http://localhost:1420"
     },
     "macOSPrivateApi": true
   },

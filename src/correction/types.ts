@@ -1,4 +1,4 @@
-import type { ProviderAuth, SttProvider } from "../settings";
+import type { PostProcessingProfile, ProviderAuth, SttProvider } from "../settings";
 
 export interface CorrectionRuntime {
   readonly id: SttProvider;
@@ -10,6 +10,8 @@ export interface CorrectionRuntime {
     model: string,
     transcript: string,
     sourceLanguage?: string,
-    targetLanguage?: string
+    targetLanguage?: string,
+    memoryContext?: string,
+    profile?: PostProcessingProfile
   ): Promise<string>;
 }

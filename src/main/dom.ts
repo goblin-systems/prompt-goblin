@@ -78,6 +78,37 @@ export interface MainDom {
   holdBeforeTypeTimeoutInput: HTMLInputElement;
   holdBeforeTypeTimeoutField: HTMLElement;
   privacyModeCheckbox: HTMLInputElement;
+  // App Profiles
+  appProfilesList: HTMLElement;
+  addAppProfileBtn: HTMLButtonElement;
+  loadPresetsBtn: HTMLButtonElement;
+  appProfileForm: HTMLElement;
+  profileAppPattern: HTMLInputElement;
+  profileLabel: HTMLInputElement;
+  profileTypingMode: HTMLSelectElement;
+  profilePostProcessing: HTMLSelectElement;
+  profileLineBreakMode: HTMLSelectElement;
+  saveAppProfileBtn: HTMLButtonElement;
+  cancelAppProfileBtn: HTMLButtonElement;
+  activeAppHint: HTMLElement;
+  // Post-Processing Profile
+  postProcessingProfileSelect: HTMLSelectElement;
+  // Personal Dictionary
+  dictionaryList: HTMLElement;
+  newTermInput: HTMLInputElement;
+  addTermBtn: HTMLButtonElement;
+  exportDictionaryBtn: HTMLButtonElement;
+  importDictionaryBtn: HTMLButtonElement;
+  importDictionaryInput: HTMLInputElement;
+  // Session History
+  historyEnabledCheckbox: HTMLInputElement;
+  historyControls: HTMLElement;
+  historyRetentionDays: HTMLInputElement;
+  historyMaxSessions: HTMLInputElement;
+  historyList: HTMLElement;
+  historyHint: HTMLElement;
+  clearHistoryBtn: HTMLButtonElement;
+  refreshHistoryBtn: HTMLButtonElement;
   versionBanner: HTMLElement;
   versionBannerText: HTMLElement;
   versionBannerLink: HTMLAnchorElement;
@@ -180,6 +211,37 @@ export function getMainDom(doc: Document): MainDom {
     holdBeforeTypeTimeoutInput: byId<HTMLInputElement>("hold-before-type-timeout", doc),
     holdBeforeTypeTimeoutField: byId<HTMLElement>("hold-before-type-timeout-field", doc),
     privacyModeCheckbox: byId<HTMLInputElement>("privacy-mode-checkbox", doc),
+    // App Profiles
+    appProfilesList: byIdOptional<HTMLElement>("app-profiles-list", doc) ?? fallbackDiv(),
+    addAppProfileBtn: byIdOptional<HTMLButtonElement>("add-app-profile-btn", doc) ?? fallbackButton(),
+    loadPresetsBtn: byIdOptional<HTMLButtonElement>("load-presets-btn", doc) ?? fallbackButton(),
+    appProfileForm: byIdOptional<HTMLElement>("app-profile-form", doc) ?? fallbackDiv(),
+    profileAppPattern: byIdOptional<HTMLInputElement>("profile-app-pattern", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    profileLabel: byIdOptional<HTMLInputElement>("profile-label", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    profileTypingMode: byIdOptional<HTMLSelectElement>("profile-typing-mode", doc) ?? createFallbackElement<HTMLSelectElement>("select"),
+    profilePostProcessing: byIdOptional<HTMLSelectElement>("profile-post-processing", doc) ?? createFallbackElement<HTMLSelectElement>("select"),
+    profileLineBreakMode: byIdOptional<HTMLSelectElement>("profile-line-break-mode", doc) ?? createFallbackElement<HTMLSelectElement>("select"),
+    saveAppProfileBtn: byIdOptional<HTMLButtonElement>("save-app-profile-btn", doc) ?? fallbackButton(),
+    cancelAppProfileBtn: byIdOptional<HTMLButtonElement>("cancel-app-profile-btn", doc) ?? fallbackButton(),
+    activeAppHint: byIdOptional<HTMLElement>("active-app-hint", doc) ?? fallbackDiv(),
+    // Post-Processing Profile
+    postProcessingProfileSelect: byIdOptional<HTMLSelectElement>("post-processing-profile-select", doc) ?? createFallbackElement<HTMLSelectElement>("select"),
+    // Personal Dictionary
+    dictionaryList: byIdOptional<HTMLElement>("dictionary-list", doc) ?? fallbackDiv(),
+    newTermInput: byIdOptional<HTMLInputElement>("new-term-input", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    addTermBtn: byIdOptional<HTMLButtonElement>("add-term-btn", doc) ?? fallbackButton(),
+    exportDictionaryBtn: byIdOptional<HTMLButtonElement>("export-dictionary-btn", doc) ?? fallbackButton(),
+    importDictionaryBtn: byIdOptional<HTMLButtonElement>("import-dictionary-btn", doc) ?? fallbackButton(),
+    importDictionaryInput: byIdOptional<HTMLInputElement>("import-dictionary-input", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    // Session History
+    historyEnabledCheckbox: byIdOptional<HTMLInputElement>("history-enabled-checkbox", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    historyControls: byIdOptional<HTMLElement>("history-controls", doc) ?? fallbackDiv(),
+    historyRetentionDays: byIdOptional<HTMLInputElement>("history-retention-days", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    historyMaxSessions: byIdOptional<HTMLInputElement>("history-max-sessions", doc) ?? createFallbackElement<HTMLInputElement>("input"),
+    historyList: byIdOptional<HTMLElement>("history-list", doc) ?? fallbackDiv(),
+    historyHint: byIdOptional<HTMLElement>("history-hint", doc) ?? fallbackDiv(),
+    clearHistoryBtn: byIdOptional<HTMLButtonElement>("clear-history-btn", doc) ?? fallbackButton(),
+    refreshHistoryBtn: byIdOptional<HTMLButtonElement>("refresh-history-btn", doc) ?? fallbackButton(),
     versionBanner: byId<HTMLElement>("version-banner", doc),
     versionBannerText: byId<HTMLElement>("version-banner-text", doc),
     versionBannerLink: byId<HTMLAnchorElement>("version-banner-link", doc),
@@ -258,6 +320,11 @@ export function populateUI(dom: MainDom, settings: Settings) {
   dom.holdBeforeTypeTimeoutInput.value = String(settings.holdBeforeTypeTimeoutMs / 1000);
   dom.holdBeforeTypeTimeoutField.hidden = !settings.holdBeforeType;
   dom.privacyModeCheckbox.checked = settings.privacyMode;
+  dom.postProcessingProfileSelect.value = settings.postProcessingProfile;
+  dom.historyEnabledCheckbox.checked = settings.historyEnabled;
+  dom.historyRetentionDays.value = String(settings.historyRetentionDays);
+  dom.historyMaxSessions.value = String(settings.historyMaxSessions);
+  dom.historyControls.hidden = !settings.historyEnabled;
 }
 
 export function setLiveModelHint(dom: MainDom, text: string) {

@@ -1,3 +1,4 @@
+mod active_app;
 mod audio;
 mod debug_log;
 mod http_proxy;
@@ -29,6 +30,7 @@ pub fn run() {
             keyboard::type_text,
             keyboard::type_text_incremental,
             keyboard::copy_to_clipboard,
+            active_app::get_foreground_app,
         ])
         .manage(audio::AudioState::default())
         .manage(debug_log::DebugLogState::default())

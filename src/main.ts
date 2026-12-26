@@ -53,6 +53,11 @@ import {
   setupWindowAndModalControls,
 } from "./main/window-controls";
 import {
+  AppProfilesController,
+  DictionaryController,
+  HistoryController,
+} from "./main/r03-controllers";
+import {
   pollOpenAIDeviceAuth,
   refreshOpenAIOAuthSession,
   startOpenAIDeviceAuth,
@@ -76,6 +81,9 @@ let dom: MainDom;
 let settingsController: SettingsController;
 let micTestController: MicTestController;
 let apiKeyController: ApiKeyController;
+let appProfilesController: AppProfilesController;
+let dictionaryController: DictionaryController;
+let historyController: HistoryController;
 let dingPreviewAudioContext: AudioContext | null = null;
 
 type ProviderOption = "gemini" | "openai" | "openai_oauth";
@@ -298,6 +306,10 @@ function readFormSnapshot(): SettingsFormSnapshot {
     holdBeforeType: dom.holdBeforeTypeCheckbox.checked,
     holdBeforeTypeTimeoutSeconds: dom.holdBeforeTypeTimeoutInput.value,
     privacyMode: dom.privacyModeCheckbox.checked,
+    postProcessingProfile: dom.postProcessingProfileSelect.value,
+    historyEnabled: dom.historyEnabledCheckbox.checked,
+    historyRetentionDays: dom.historyRetentionDays.value,
+    historyMaxSessions: dom.historyMaxSessions.value,
   };
 }
 
@@ -745,8 +757,28 @@ window.addEventListener("DOMContentLoaded", async () => {
     saveLastKnownGoodModel: saveProviderLastKnownGoodModel,
   });
 
+  appProfilesController = new AppProfilesController(
+    dom,
+    () => currentSettings,
+    (profiles) => {
+      currentSettings = { ...currentSettings, appProfiles: profiles };
+      settingsController.scheduleAutosave(0);
+    }
+  );
+
+  dictionaryController = new DictionaryController(dom, (msg) =>
+    showSaveStatus(msg, false, 1500)
+  );
+
+  historyController = new HistoryController(dom, () => currentSettings, (msg) =>
+    showSaveStatus(msg, false, 1500)
+  );
+
   setCurrentSettings(await loadSettings());
   populateUI(currentSettings);
+  appProfilesController.init();
+  dictionaryController.init();
+  historyController.init();
   updateApiKeyTextForProvider();
   await refreshLiveModelList(false);
   await refreshCorrectionModelList(false);

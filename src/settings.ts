@@ -9,6 +9,28 @@ import { DEFAULT_TEXT_COMMANDS, type TextCommand } from "./text-commands";
 
 export type SttProvider = "gemini" | "openai";
 export type LineBreakMode = "enter" | "shift_enter" | "ctrl_enter";
+export type PostProcessingProfile = "plain" | "chat" | "email" | "code" | "translation";
+
+export interface AppProfile {
+  /** Pattern(s) to match against the exe name (lowercase). Comma-separated for multiple patterns. Each token is a prefix match. */
+  appPattern: string;
+  /** Human-readable label shown in the HUD (e.g. "Slack", "VS Code") */
+  label: string;
+  /** If set, overrides global sttProvider for this app */
+  sttProvider?: SttProvider;
+  /** If set, overrides global typingMode for this app */
+  typingMode?: Settings["typingMode"];
+  /** If set, overrides global clipboardMode for this app */
+  clipboardMode?: Settings["clipboardMode"];
+  /** If set, overrides global lineBreakMode for this app */
+  lineBreakMode?: LineBreakMode;
+  /** If set, overrides global autoStopSilenceMs for this app */
+  autoStopSilenceMs?: number;
+  /** If set, overrides global postProcessingProfile */
+  postProcessingProfile?: PostProcessingProfile;
+  /** If set, overrides global language for this app */
+  language?: string;
+}
 export type ListeningDingSound = "chime" | "soft" | "digital";
 export type OpenAIAuthMode = "api_key" | "oauth_experimental";
 
@@ -97,6 +119,11 @@ export interface Settings {
   holdBeforeType: boolean;
   holdBeforeTypeTimeoutMs: number;
   privacyMode: boolean;
+  postProcessingProfile: PostProcessingProfile;
+  appProfiles: AppProfile[];
+  historyEnabled: boolean;
+  historyRetentionDays: number;
+  historyMaxSessions: number;
 }
 
 const DEFAULTS: Settings = {
@@ -155,6 +182,11 @@ const DEFAULTS: Settings = {
   holdBeforeType: false,
   holdBeforeTypeTimeoutMs: 0,
   privacyMode: true,
+  postProcessingProfile: "plain",
+  appProfiles: [],
+  historyEnabled: false,
+  historyRetentionDays: 30,
+  historyMaxSessions: 100,
 };
 
 function isListeningDingSound(value: unknown): value is ListeningDingSound {
@@ -175,6 +207,7 @@ export function getDefaultSettings(): Settings {
         openai: { ...DEFAULTS.transcriptionCorrection.providers.openai },
       },
     },
+    appProfiles: [],
   };
 }
 
@@ -256,6 +289,91 @@ function toTextCommands(value: unknown): TextCommand[] {
       };
     })
     .filter((entry): entry is TextCommand => entry !== null);
+}
+
+function isPostProcessingProfile(value: unknown): value is PostProcessingProfile {
+  return (
+    value === "plain" ||
+    value === "chat" ||
+    value === "email" ||
+    value === "code" ||
+    value === "translation"
+  );
+}
+
+function toAppProfiles(value: unknown): AppProfile[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map((entry): AppProfile | null => {
+      if (!entry || typeof entry !== "object") {
+        return null;
+      }
+
+      const maybe = entry as {
+        appPattern?: unknown;
+        label?: unknown;
+        sttProvider?: unknown;
+        typingMode?: unknown;
+        clipboardMode?: unknown;
+        lineBreakMode?: unknown;
+        autoStopSilenceMs?: unknown;
+        postProcessingProfile?: unknown;
+        language?: unknown;
+      };
+
+      if (typeof maybe.appPattern !== "string" || !maybe.appPattern.trim()) {
+        return null;
+      }
+      if (typeof maybe.label !== "string") {
+        return null;
+      }
+
+      const profile: AppProfile = {
+        appPattern: maybe.appPattern.trim(),
+        label: maybe.label,
+      };
+
+      if (maybe.sttProvider === "gemini" || maybe.sttProvider === "openai") {
+        profile.sttProvider = maybe.sttProvider;
+      }
+      if (maybe.typingMode === "all_at_once" || maybe.typingMode === "incremental") {
+        profile.typingMode = maybe.typingMode;
+      }
+      if (
+        maybe.clipboardMode === "typing_only" ||
+        maybe.clipboardMode === "typing_with_fallback" ||
+        maybe.clipboardMode === "typing_and_clipboard" ||
+        maybe.clipboardMode === "clipboard_only"
+      ) {
+        profile.clipboardMode = maybe.clipboardMode;
+      }
+      if (
+        maybe.lineBreakMode === "enter" ||
+        maybe.lineBreakMode === "shift_enter" ||
+        maybe.lineBreakMode === "ctrl_enter"
+      ) {
+        profile.lineBreakMode = maybe.lineBreakMode;
+      }
+      if (
+        typeof maybe.autoStopSilenceMs === "number" &&
+        Number.isFinite(maybe.autoStopSilenceMs) &&
+        maybe.autoStopSilenceMs >= 0
+      ) {
+        profile.autoStopSilenceMs = maybe.autoStopSilenceMs;
+      }
+      if (isPostProcessingProfile(maybe.postProcessingProfile)) {
+        profile.postProcessingProfile = maybe.postProcessingProfile;
+      }
+      if (typeof maybe.language === "string" && maybe.language) {
+        profile.language = maybe.language;
+      }
+
+      return profile;
+    })
+    .filter((entry): entry is AppProfile => entry !== null);
 }
 
 export async function loadSettings(): Promise<Settings> {
@@ -531,6 +649,39 @@ export async function loadSettings(): Promise<Settings> {
     settings.privacyMode = privacyMode;
   }
 
+  const postProcessingProfile = await s.get<string>("postProcessingProfile");
+  if (isPostProcessingProfile(postProcessingProfile)) {
+    settings.postProcessingProfile = postProcessingProfile;
+  }
+
+  const appProfiles = await s.get<unknown[]>("appProfiles");
+  settings.appProfiles = toAppProfiles(appProfiles);
+
+  const historyEnabled = await s.get<boolean>("historyEnabled");
+  if (historyEnabled !== undefined && historyEnabled !== null) {
+    settings.historyEnabled = historyEnabled;
+  }
+
+  const historyRetentionDays = await s.get<number>("historyRetentionDays");
+  if (
+    historyRetentionDays !== undefined &&
+    historyRetentionDays !== null &&
+    Number.isFinite(historyRetentionDays) &&
+    historyRetentionDays > 0
+  ) {
+    settings.historyRetentionDays = historyRetentionDays;
+  }
+
+  const historyMaxSessions = await s.get<number>("historyMaxSessions");
+  if (
+    historyMaxSessions !== undefined &&
+    historyMaxSessions !== null &&
+    Number.isFinite(historyMaxSessions) &&
+    historyMaxSessions > 0
+  ) {
+    settings.historyMaxSessions = historyMaxSessions;
+  }
+
   return settings;
 }
 
@@ -569,6 +720,11 @@ export async function saveSettings(settings: Settings): Promise<void> {
   await s.set("holdBeforeType", settings.holdBeforeType);
   await s.set("holdBeforeTypeTimeoutMs", settings.holdBeforeTypeTimeoutMs);
   await s.set("privacyMode", settings.privacyMode);
+  await s.set("postProcessingProfile", settings.postProcessingProfile);
+  await s.set("appProfiles", settings.appProfiles);
+  await s.set("historyEnabled", settings.historyEnabled);
+  await s.set("historyRetentionDays", settings.historyRetentionDays);
+  await s.set("historyMaxSessions", settings.historyMaxSessions);
   await s.save();
 }
 
@@ -718,4 +874,52 @@ export function getProviderModelCache(
   provider = settings.sttProvider
 ): ProviderModelCache | null {
   return settings.providers[provider].modelCache;
+}
+
+export function resolveEffectiveSettings(
+  settings: Settings,
+  activeApp: { name: string; exe: string; title: string } | null
+): Settings {
+  if (!activeApp || settings.appProfiles.length === 0) {
+    return settings;
+  }
+
+  const exeLower = activeApp.exe.toLowerCase();
+  const matched = settings.appProfiles.find((profile) =>
+    profile.appPattern
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean)
+      .some((token) => exeLower.startsWith(token))
+  );
+
+  if (!matched) {
+    return settings;
+  }
+
+  const effective: Settings = { ...settings };
+
+  if (matched.sttProvider !== undefined) {
+    effective.sttProvider = matched.sttProvider;
+  }
+  if (matched.typingMode !== undefined) {
+    effective.typingMode = matched.typingMode;
+  }
+  if (matched.clipboardMode !== undefined) {
+    effective.clipboardMode = matched.clipboardMode;
+  }
+  if (matched.lineBreakMode !== undefined) {
+    effective.lineBreakMode = matched.lineBreakMode;
+  }
+  if (matched.autoStopSilenceMs !== undefined) {
+    effective.autoStopSilenceMs = matched.autoStopSilenceMs;
+  }
+  if (matched.postProcessingProfile !== undefined) {
+    effective.postProcessingProfile = matched.postProcessingProfile;
+  }
+  if (matched.language !== undefined) {
+    effective.language = matched.language;
+  }
+
+  return effective;
 }

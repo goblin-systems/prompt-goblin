@@ -5,6 +5,7 @@ import {
   saveSettings,
   type LineBreakMode,
   type ListeningDingSound,
+  type PostProcessingProfile,
   type Settings,
   type SttProvider,
 } from "../settings";
@@ -37,6 +38,10 @@ export interface SettingsFormSnapshot {
   holdBeforeType: boolean;
   holdBeforeTypeTimeoutSeconds: string;
   privacyMode: boolean;
+  postProcessingProfile: string;
+  historyEnabled: boolean;
+  historyRetentionDays: string;
+  historyMaxSessions: string;
 }
 
 export interface AutosaveStatus {
@@ -78,6 +83,10 @@ export function getRecordingInputGain(value: string): number {
   return Math.min(3, Math.max(0.25, percent / 100));
 }
 
+function isValidPostProcessingProfile(value: string): value is PostProcessingProfile {
+  return ["plain", "chat", "email", "code", "translation"].includes(value);
+}
+
 export function buildSettingsFromForm(
   currentSettings: Settings,
   activeProvider: SttProvider,
@@ -109,6 +118,9 @@ export function buildSettingsFromForm(
   const holdBeforeTypeTimeoutMs = Number.isFinite(holdBeforeTypeTimeoutRaw)
     ? Math.min(30000, Math.max(0, holdBeforeTypeTimeoutRaw * 1000))
     : currentSettings.holdBeforeTypeTimeoutMs;
+
+  const historyRetentionDays = parseInt(form.historyRetentionDays, 10);
+  const historyMaxSessions = parseInt(form.historyMaxSessions, 10);
 
   const nextSettings: Settings = {
     ...currentSettings,
@@ -145,6 +157,16 @@ export function buildSettingsFromForm(
     holdBeforeType: form.holdBeforeType,
     holdBeforeTypeTimeoutMs,
     privacyMode: form.privacyMode,
+    postProcessingProfile: isValidPostProcessingProfile(form.postProcessingProfile)
+      ? form.postProcessingProfile
+      : currentSettings.postProcessingProfile,
+    historyEnabled: form.historyEnabled,
+    historyRetentionDays: Number.isFinite(historyRetentionDays) && historyRetentionDays >= 1
+      ? historyRetentionDays
+      : currentSettings.historyRetentionDays,
+    historyMaxSessions: Number.isFinite(historyMaxSessions) && historyMaxSessions >= 10
+      ? historyMaxSessions
+      : currentSettings.historyMaxSessions,
   };
 
   nextSettings.providers[activeProvider].apiKey = form.apiKey.trim();

@@ -10,8 +10,10 @@ import {
   loadSettings,
   saveCorrectionProviderLastKnownGoodModel,
   saveProviderLastKnownGoodModel,
+  resolveEffectiveSettings,
   type Settings,
 } from "./settings";
+import { getForegroundApp, type ActiveAppInfo } from "./active-app";
 import { debugLog, isDebugLoggingEnabled } from "./logger";
 import {
   getCorrectionFallbackModels,
@@ -31,9 +33,17 @@ import {
 import type { LiveTranscriber } from "./stt/types";
 import { applyTextCommands, getCommandTailGuardChars } from "./text-commands";
 import { escapeWhitespaceForLog } from "./string-utils";
+import {
+  appendSessionRecord,
+  clearSessionHistory,
+  getSessionHistory,
+} from "./history-store";
+import { loadMemoryEntries, buildMemoryContextBlock } from "./memory-store";
 
 let isRecording = false;
 let settings: Settings;
+let activeAppInfo: ActiveAppInfo = { name: "", exe: "", title: "" };
+let effectiveSettings: Settings; // resolved per-session settings (set at startRecording, equals settings when no profile matches)
 let transcriber: LiveTranscriber = createLiveTranscriber("gemini");
 let activeProvider: Settings["sttProvider"] = "gemini";
 let overlayListeningReady = false;
@@ -85,37 +95,37 @@ const HUD_EMIT_INTERVAL_MS = 180;
 const INCREMENTAL_TAIL_FLUSH_MS = 800;
 const COMMAND_TAIL_GUARD_CHARS = getCommandTailGuardChars();
 
-function ensureTranscriberForProvider() {
-  if (settings.sttProvider === activeProvider) {
+function ensureTranscriberForProvider(s: Settings) {
+  if (s.sttProvider === activeProvider) {
     return;
   }
 
-  transcriber = createLiveTranscriber(settings.sttProvider);
+  transcriber = createLiveTranscriber(s.sttProvider);
   transcriber.setCallbacks(onTranscript, onStatus);
-  activeProvider = settings.sttProvider;
+  activeProvider = s.sttProvider;
 }
 
-function configureTranscriberFromSettings() {
-  ensureTranscriberForProvider();
-  const auth = getProviderAuth(settings);
+function configureTranscriberFromSettings(s: Settings = settings) {
+  ensureTranscriberForProvider(s);
+  const auth = getProviderAuth(s);
   if (!auth) {
     return;
   }
 
   transcriber.configure({
     auth,
-    language: settings.language,
-    preferredModel: getProviderSelectedModel(settings),
-    fallbackModels: getProviderFallbackModels(settings),
+    language: s.language,
+    preferredModel: getProviderSelectedModel(s),
+    fallbackModels: getProviderFallbackModels(s),
   });
 }
 
 function providerLabelForLogs(): string {
-  return getProviderLabel(settings.sttProvider);
+  return getProviderLabel((effectiveSettings ?? settings).sttProvider);
 }
 
 function getPeriodicAudioTurnBoundaryMs(): number {
-  return settings.sttProvider === "openai"
+  return (effectiveSettings ?? settings).sttProvider === "openai"
     ? OPENAI_PERIODIC_AUDIO_TURN_BOUNDARY_MS
     : PERIODIC_AUDIO_TURN_BOUNDARY_MS;
 }
@@ -197,6 +207,7 @@ function emitHudUpdate(force = false) {
   hudLastEmitAt = now;
   const latencyMs = computeHudLatencyMs(now);
   const activeModel = transcriber.getActiveModel();
+  const sessionSettings = effectiveSettings ?? settings;
 
   void emitOverlayEvent("recording-hud-update", {
     provider: providerLabelForLogs(),
@@ -205,12 +216,14 @@ function emitHudUpdate(force = false) {
     confidencePct: estimatedConfidencePct,
     confidenceMode: "estimated",
     debugEnabled: isDebugLoggingEnabled(),
-    waveformStyle: settings.waveformStyle,
-    waveformColorScheme: settings.waveformColorScheme,
+    waveformStyle: sessionSettings.waveformStyle,
+    waveformColorScheme: sessionSettings.waveformColorScheme,
+    activeAppName: activeAppInfo.name,
   });
 }
 
 function emitOverlayHudModel(provider: string, model: string) {
+  const sessionSettings = effectiveSettings ?? settings;
   void emitOverlayEvent("recording-hud-update", {
     provider,
     model,
@@ -218,8 +231,9 @@ function emitOverlayHudModel(provider: string, model: string) {
     confidencePct: estimatedConfidencePct,
     confidenceMode: "estimated",
     debugEnabled: isDebugLoggingEnabled(),
-    waveformStyle: settings.waveformStyle,
-    waveformColorScheme: settings.waveformColorScheme,
+    waveformStyle: sessionSettings.waveformStyle,
+    waveformColorScheme: sessionSettings.waveformColorScheme,
+    activeAppName: activeAppInfo.name,
   });
 }
 
@@ -293,11 +307,11 @@ async function waitForReviewDecision(
 }
 
 function processFinalTranscriptForTyping(text: string): string {
-  return applyTextCommands(text, settings).trim()
+  return applyTextCommands(text, effectiveSettings).trim()
 }
 
 function typeText(text: string) {
-  return invoke("type_text", { text, lineBreakMode: settings.lineBreakMode });
+  return invoke("type_text", { text, lineBreakMode: effectiveSettings.lineBreakMode });
 }
 
 function copyToClipboard(text: string) {
@@ -309,7 +323,7 @@ async function deliverTranscript(finalText: string): Promise<void> {
     return;
   }
 
-  const mode = settings.clipboardMode;
+  const mode = effectiveSettings.clipboardMode;
 
   // clipboard_only: skip typing, just copy
   if (mode === "clipboard_only") {
@@ -385,21 +399,30 @@ function buildModelCandidates(preferredModel: string, fallbackModels: string[]):
 }
 
 async function maybeCorrectFinalTranscript(text: string): Promise<string> {
-  if (!text || settings.typingMode !== "all_at_once" || !isTranscriptionCorrectionEnabled(settings)) {
+  if (!text || effectiveSettings.typingMode !== "all_at_once" || !isTranscriptionCorrectionEnabled(effectiveSettings)) {
     return text;
   }
 
-  const auth = getProviderAuth(settings);
-  const correctionModel = getCorrectionSelectedModel(settings);
+  const auth = getProviderAuth(effectiveSettings);
+  const correctionModel = getCorrectionSelectedModel(effectiveSettings);
   if (!auth || !correctionModel) {
     return text;
   }
 
-  const provider = settings.sttProvider;
-  const authMode = settings.providers.openai.authMode;
+  const provider = effectiveSettings.sttProvider;
+  const authMode = effectiveSettings.providers.openai.authMode;
   const runtime = getCorrectionRuntime(provider, authMode);
-  const candidates = buildModelCandidates(correctionModel, getCorrectionFallbackModels(settings));
+  const candidates = buildModelCandidates(correctionModel, getCorrectionFallbackModels(effectiveSettings));
   let lastError: unknown = null;
+
+  // Load personal memory context (best-effort — proceed without it on failure)
+  let memoryContext = "";
+  try {
+    const memoryEntries = await loadMemoryEntries();
+    memoryContext = buildMemoryContextBlock(memoryEntries);
+  } catch {
+    // best-effort — proceed without memory context
+  }
 
   void emitOverlayProcessingState(getOverlayCorrectionLabel());
 
@@ -415,19 +438,34 @@ async function maybeCorrectFinalTranscript(text: string): Promise<string> {
           auth,
           candidate,
           text,
-          settings.language,
-          settings.targetLanguage
+          effectiveSettings.language,
+          effectiveSettings.targetLanguage,
+          memoryContext,
+          effectiveSettings.postProcessingProfile
         )
       ).trim();
       if (!corrected) {
         continue;
       }
 
-      settings.transcriptionCorrection.providers[provider].lastKnownGoodModel = candidate;
+      effectiveSettings.transcriptionCorrection.providers[provider].lastKnownGoodModel = candidate;
       saveCorrectionProviderLastKnownGoodModel(provider, candidate).catch(() => {
         // ignore best-effort cache update failures
       });
       debugLog(`Transcript correction succeeded with ${runtime.label} model '${candidate}'`, "INFO");
+
+      // Emit memory suggestion event when correction introduces new terms (slice 2)
+      if (corrected !== text && !effectiveSettings.privacyMode) {
+        const suggestions = extractMemorySuggestions(text, corrected);
+        if (suggestions.length > 0) {
+          void emitOverlayEvent("memory-suggestion", {
+            original: text,
+            corrected,
+            suggestions,
+          });
+        }
+      }
+
       return corrected;
     } catch (err) {
       lastError = err;
@@ -444,12 +482,56 @@ async function maybeCorrectFinalTranscript(text: string): Promise<string> {
   return text;
 }
 
+/**
+ * Extracts candidate terms from the corrected text that were not present in the
+ * original transcript. Returns up to 3 deduplicated single-word or short-phrase
+ * (max 3 words) suggestions.
+ */
+function extractMemorySuggestions(original: string, corrected: string): string[] {
+  const originalWords = new Set(
+    original.toLowerCase().split(/\s+/).filter(Boolean)
+  );
+
+  const correctedTokens = corrected.split(/\s+/).filter(Boolean);
+  const seen = new Set<string>();
+  const suggestions: string[] = [];
+
+  for (let i = 0; i < correctedTokens.length && suggestions.length < 3; i++) {
+    // Try single word first, then 2-word and 3-word phrases
+    for (let len = 1; len <= 3 && i + len <= correctedTokens.length; len++) {
+      const phrase = correctedTokens.slice(i, i + len).join(" ");
+      const phraseLower = phrase.toLowerCase();
+
+      if (seen.has(phraseLower)) {
+        continue;
+      }
+
+      // A phrase is a suggestion candidate when none of its words appear in the
+      // original transcript — this avoids flagging common words that just got
+      // re-capitalised or re-ordered.
+      const phraseWords = phraseLower.split(/\s+/);
+      const isNovel = phraseWords.every((w) => !originalWords.has(w));
+
+      if (isNovel) {
+        seen.add(phraseLower);
+        suggestions.push(phrase);
+        if (suggestions.length >= 3) {
+          break;
+        }
+      }
+    }
+  }
+
+  return suggestions;
+}
+
+
 function shouldShowTranslationLabel(): boolean {
   return Boolean(
-    settings.targetLanguage &&
-      settings.targetLanguage !== "auto" &&
-      settings.language !== "auto" &&
-      settings.targetLanguage !== settings.language
+    effectiveSettings.targetLanguage &&
+      effectiveSettings.targetLanguage !== "auto" &&
+      effectiveSettings.language !== "auto" &&
+      effectiveSettings.targetLanguage !== effectiveSettings.language
   );
 }
 
@@ -459,7 +541,7 @@ function getOverlayCorrectionLabel(): string {
 
 function emitOverlayProcessingState(label: string): Promise<void> {
   if (label.startsWith("Correcting")) {
-    emitOverlayHudModel(getCorrectionLabel(settings.sttProvider, settings.providers.openai.authMode), getCorrectionSelectedModel(settings));
+    emitOverlayHudModel(getCorrectionLabel(effectiveSettings.sttProvider, effectiveSettings.providers.openai.authMode), getCorrectionSelectedModel(effectiveSettings));
   } else {
     emitOverlayHudModel(providerLabelForLogs(), transcriber.getActiveModel());
   }
@@ -474,7 +556,7 @@ function processIncrementalTranscriptForTyping(text: string, isFinal: boolean): 
   const update = processIncrementalTranscriptUpdate(
     text,
     isFinal,
-    settings,
+    effectiveSettings,
     COMMAND_TAIL_GUARD_CHARS,
     { lastTypedLength, latestRawTranscript }
   );
@@ -493,7 +575,7 @@ function processIncrementalTranscriptForTyping(text: string, isFinal: boolean): 
 function flushIncrementalTail() {
   incrementalTailFlushTimer = null;
 
-  if (!isRecording || settings.typingMode !== "incremental") {
+  if (!isRecording || effectiveSettings.typingMode !== "incremental") {
     return;
   }
 
@@ -502,7 +584,7 @@ function flushIncrementalTail() {
     return;
   }
 
-  if (settings.clipboardMode === "clipboard_only") {
+  if (effectiveSettings.clipboardMode === "clipboard_only") {
     return;
   }
 
@@ -686,14 +768,18 @@ async function toggleRecording() {
 }
 
 async function startRecording() {
-  const providerAuth = getProviderAuth(settings);
+  // Detect active app and resolve per-app profile for this session
+  activeAppInfo = await getForegroundApp();
+  effectiveSettings = resolveEffectiveSettings(settings, activeAppInfo);
+
+  const providerAuth = getProviderAuth(effectiveSettings);
   if (!providerAuth) {
     console.error("No provider credentials configured");
     debugLog(`${providerLabelForLogs()} start blocked: credentials missing`, "WARN");
     return;
   }
 
-  configureTranscriberFromSettings();
+  configureTranscriberFromSettings(effectiveSettings);
 
   isRecording = true;
   recordingStartedAt = Date.now();
@@ -731,7 +817,7 @@ async function startRecording() {
   transcriber.resetTranscript();
 
     debugLog(
-      `Starting recording: device='${settings.microphoneDeviceId}', loudness=${settings.recordingLoudness}%, typingMode='${settings.typingMode}', lineBreakMode='${settings.lineBreakMode}', autoStop=${settings.autoStopOnSilence}, silenceMs=${settings.autoStopSilenceMs}`,
+      `Starting recording: device='${effectiveSettings.microphoneDeviceId}', loudness=${effectiveSettings.recordingLoudness}%, typingMode='${effectiveSettings.typingMode}', lineBreakMode='${effectiveSettings.lineBreakMode}', autoStop=${effectiveSettings.autoStopOnSilence}, silenceMs=${effectiveSettings.autoStopSilenceMs}${activeAppInfo.exe ? `, activeApp='${activeAppInfo.exe}'` : ""}`,
       "INFO"
     );
 
@@ -992,6 +1078,21 @@ async function stopRecording() {
   estimatedConfidencePct = 0;
   hudLastEmitAt = 0;
   overlayListeningReady = false;
+
+  // Record session in local history (if enabled and not privacy mode)
+  if (settings.historyEnabled && !settings.privacyMode && finalRawText) {
+    appendSessionRecord({
+      startedAt: stoppedAt - durationMs,
+      durationMs,
+      rawTranscript: finalRawText,
+      finalOutput: finalText,
+      provider: settings.sttProvider,
+      model: settings.providers[settings.sttProvider].lastKnownGoodModel,
+      outcome: sessionOutcome,
+    }, settings.historyRetentionDays, settings.historyMaxSessions).catch((err) => {
+      debugLog(`Failed to write session history: ${String(err)}`, "WARN");
+    });
+  }
 }
 
 async function cancelRecording() {
@@ -1267,6 +1368,13 @@ export function reloadSettings(newSettings: Settings) {
   const oldRecordingMode = settings.recordingMode;
   settings = newSettings;
 
+  // If privacy mode was just enabled, clear any stored history
+  if (settings.privacyMode) {
+    clearSessionHistory().catch(() => {
+      // best-effort; ignore failures
+    });
+  }
+
   void emitOverlayEvent("overlay-settings-updated", {
     playListeningDing: settings.playListeningDing,
     listeningDingSound: settings.listeningDingSound,
@@ -1283,3 +1391,11 @@ export function reloadSettings(newSettings: Settings) {
     unregister(oldHotkey).then(() => registerHotkey(settings.hotkey));
   }
 }
+
+export async function clearHistoryIfPrivacyModeEnabled(): Promise<void> {
+  if (settings.privacyMode) {
+    await clearSessionHistory();
+  }
+}
+
+export { getSessionHistory, clearSessionHistory } from "./history-store";

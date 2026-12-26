@@ -384,6 +384,132 @@
           <p class="hint">Prompt Goblin stops recording after this much silence. Speech resets the timer. Manual stop always works regardless of this setting.</p>
         </section>
 
+        <section class="settings-section" id="app-profiles-section">
+          <div class="section-heading-row">
+            <h2>App Profiles</h2>
+          </div>
+          <p class="hint">Automatically apply different settings when you switch to specific apps. Matched by executable name.</p>
+
+          <div id="app-profiles-list" class="app-profiles-list">
+            <!-- profiles rendered here by JS -->
+          </div>
+          <div class="field-row">
+            <button id="add-app-profile-btn" class="secondary-btn" type="button">+ Add Profile</button>
+            <button id="load-presets-btn" class="secondary-btn" type="button">Load Presets</button>
+          </div>
+
+          <!-- Add/Edit profile form (hidden by default) -->
+          <div id="app-profile-form" hidden>
+            <label class="inline-field" for="profile-app-pattern">
+              <span>App pattern</span>
+              <input type="text" id="profile-app-pattern" placeholder="e.g. slack, teams" spellcheck="false" autocomplete="off" />
+            </label>
+            <label class="inline-field" for="profile-label">
+              <span>Label</span>
+              <input type="text" id="profile-label" placeholder="e.g. Slack" autocomplete="off" />
+            </label>
+            <label class="inline-field" for="profile-typing-mode">
+              <span>Typing mode</span>
+              <select id="profile-typing-mode">
+                <option value="">— inherit —</option>
+                <option value="incremental">Incremental</option>
+                <option value="all_at_once">All at once</option>
+              </select>
+            </label>
+            <label class="inline-field" for="profile-post-processing">
+              <span>Post-processing</span>
+              <select id="profile-post-processing">
+                <option value="">— inherit —</option>
+                <option value="plain">Plain</option>
+                <option value="chat">Chat</option>
+                <option value="email">Email</option>
+                <option value="code">Code</option>
+                <option value="translation">Translation</option>
+              </select>
+            </label>
+            <label class="inline-field" for="profile-line-break-mode">
+              <span>Line break mode</span>
+              <select id="profile-line-break-mode">
+                <option value="">— inherit —</option>
+                <option value="enter">Enter</option>
+                <option value="shift_enter">Shift+Enter</option>
+                <option value="ctrl_enter">Ctrl+Enter</option>
+              </select>
+            </label>
+            <div class="field-row">
+              <button id="save-app-profile-btn" class="secondary-btn" type="button">Save Profile</button>
+              <button id="cancel-app-profile-btn" class="secondary-btn" type="button">Cancel</button>
+            </div>
+          </div>
+          <p class="hint" id="active-app-hint"></p>
+        </section>
+
+        <section class="settings-section">
+          <h2>Post-Processing Profile</h2>
+          <div class="field">
+            <div class="field-block">
+              <select id="post-processing-profile-select">
+                <option value="plain">Plain — minimal cleanup</option>
+                <option value="chat">Chat — conversational</option>
+                <option value="email">Email — professional polish</option>
+                <option value="code">Code — preserve technical terms</option>
+                <option value="translation">Translation — natural fluency</option>
+              </select>
+            </div>
+          </div>
+          <p class="hint">Default cleanup style applied to AI correction. App profiles can override this per app.</p>
+        </section>
+
+        <section class="settings-section" id="personal-dictionary-section">
+          <div class="section-heading-row">
+            <h2>Personal Dictionary</h2>
+            <div class="field-row">
+              <button id="export-dictionary-btn" class="icon-btn" type="button" title="Export dictionary" aria-label="Export dictionary"><i data-lucide="download"></i></button>
+              <button id="import-dictionary-btn" class="icon-btn" type="button" title="Import dictionary" aria-label="Import dictionary"><i data-lucide="upload"></i></button>
+              <input id="import-dictionary-input" type="file" accept=".json" hidden />
+            </div>
+          </div>
+          <p class="hint">Terms, names, and acronyms that AI correction will always preserve exactly. Added automatically from repeated corrections.</p>
+          <div id="dictionary-list" class="dictionary-list">
+            <!-- entries rendered by JS -->
+          </div>
+          <div class="field-row dictionary-add-row">
+            <input type="text" id="new-term-input" placeholder="Add term (e.g. Kubernetes)" spellcheck="false" autocomplete="off" />
+            <button id="add-term-btn" class="secondary-btn" type="button">Add</button>
+          </div>
+        </section>
+
+        <section class="settings-section" id="session-history-section">
+          <div class="section-heading-row">
+            <h2>Session History</h2>
+            <button id="clear-history-btn" class="icon-btn" type="button" title="Clear all history" aria-label="Clear all history"><i data-lucide="trash-2"></i></button>
+          </div>
+          <p class="hint" id="history-hint">Session history is disabled. Enable it in the checkbox below.</p>
+
+          <label class="checkbox-label">
+            <input type="checkbox" id="history-enabled-checkbox" />
+            <span>Enable session history</span>
+          </label>
+
+          <div id="history-controls" hidden>
+            <label class="inline-field" for="history-retention-days">
+              <span>Keep history for</span>
+              <input type="number" id="history-retention-days" min="1" max="365" value="30" />
+              <span class="unit">days</span>
+            </label>
+            <label class="inline-field" for="history-max-sessions">
+              <span>Max sessions</span>
+              <input type="number" id="history-max-sessions" min="10" max="500" value="100" />
+            </label>
+            <div id="history-list" class="history-list">
+              <!-- sessions rendered by JS -->
+            </div>
+            <div class="field-row">
+              <button id="refresh-history-btn" class="secondary-btn" type="button">Refresh</button>
+            </div>
+          </div>
+        </section>
+
         <section class="settings-section">
           <h2>Languages</h2>
           <div class="language-grid">

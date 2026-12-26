@@ -53,3 +53,28 @@ body.overlay-base {
 .overlay-transcript.visible {
   display: block;
 }
+
+.overlay-memory-toast {
+  max-width: min(420px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.overlay-memory-toast[hidden] {
+  display: none;
+}
+
+.overlay-memory-toast-text {
+  color: inherit;
+  font-size: inherit;
+}
+
+.overlay-memory-toast #overlay-memory-dismiss-btn {
+  padding: 0 4px;
+  min-width: 0;
+}

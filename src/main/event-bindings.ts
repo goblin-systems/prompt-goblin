@@ -216,6 +216,22 @@ export function setupMainEventBindings(options: EventBindingOptions) {
     settingsController.scheduleAutosave(0);
   });
 
+  dom.postProcessingProfileSelect.addEventListener("change", () => {
+    settingsController.scheduleAutosave(0);
+  });
+
+  dom.historyEnabledCheckbox.addEventListener("change", () => {
+    settingsController.scheduleAutosave(0);
+  });
+
+  dom.historyRetentionDays.addEventListener("change", () => {
+    settingsController.scheduleAutosave(0);
+  });
+
+  dom.historyMaxSessions.addEventListener("change", () => {
+    settingsController.scheduleAutosave(0);
+  });
+
   dom.openDebugFolderBtn.addEventListener("click", async () => {
     await handleOpenDebugFolder();
   });

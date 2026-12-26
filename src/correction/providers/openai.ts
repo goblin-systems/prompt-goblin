@@ -1,4 +1,4 @@
-import type { ProviderAuth } from "../../settings";
+import type { PostProcessingProfile, ProviderAuth } from "../../settings";
 import type { CorrectionRuntime } from "../types";
 import { buildCorrectionPromptParts } from "../prompt";
 
@@ -137,7 +137,9 @@ async function correctOpenAIText(
   model: string,
   transcript: string,
   sourceLanguage = "auto",
-  targetLanguage = ""
+  targetLanguage = "",
+  memoryContext = "",
+  profile: PostProcessingProfile = "plain"
 ): Promise<string> {
   const normalized = normalizeModelName(model);
   if (!normalized) {
@@ -148,7 +150,7 @@ async function correctOpenAIText(
     return "";
   }
 
-  const prompt = buildCorrectionPromptParts(transcript, sourceLanguage, targetLanguage);
+  const prompt = buildCorrectionPromptParts(transcript, sourceLanguage, targetLanguage, memoryContext, profile);
 
   const response = await fetch(`${OPENAI_API_BASE}/responses`, {
     method: "POST",
@@ -187,14 +189,18 @@ export const openAICorrectionProvider: CorrectionRuntime = {
     model: string,
     transcript: string,
     sourceLanguage?: string,
-    targetLanguage?: string
+    targetLanguage?: string,
+    memoryContext?: string,
+    profile?: PostProcessingProfile
   ) {
     return correctOpenAIText(
       requireApiKey(auth),
       model,
       transcript,
       sourceLanguage ?? "auto",
-      targetLanguage ?? ""
+      targetLanguage ?? "",
+      memoryContext ?? "",
+      profile ?? "plain"
     );
   },
 };
